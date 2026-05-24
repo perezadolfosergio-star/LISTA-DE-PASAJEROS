@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoA - Registro Oficial de Pasajeros</title>
+    <style>
+        :root {
+            --boa-blue: #00205B;
+            --boa-gold: #C69C6D;
+            --light-gray: #F4F7F6;
+            --white: #ffffff;
+        }
+        body { font-family: 'Segoe UI', Arial, sans-serif; background-color: var(--light-gray); margin: 0; padding: 20px; }
+        .container { max-width: 1200px; margin: auto; background: var(--white); padding: 30px; border-radius: 8px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        h1, h2 { color: var(--boa-blue); border-bottom: 2px solid var(--boa-gold); padding-bottom: 10px; }
+        .header-info { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 15px; margin-bottom: 30px; }
+        .form-group { display: flex; flex-direction: column; }
+        label { font-weight: bold; margin-bottom: 5px; color: var(--boa-blue); font-size: 0.9rem; }
+        input, select { padding: 10px; border: 1px solid #ccc; border-radius: 4px; text-transform: uppercase; }
+        input[readonly] { background-color: #e9ecef; }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+        th { background-color: var(--boa-blue); color: var(--white); font-size: 0.85rem; }
+        td input, td select { width: 100%; box-sizing: border-box; border: none; background: transparent; }
+        td input:focus, td select:focus { outline: 2px solid var(--boa-gold); background: var(--white); }
+        .btn { padding: 10px 20px; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; margin-top: 15px; }
+        .btn-add { background-color: var(--boa-gold); color: var(--boa-blue); }
+        .btn-submit { background-color: var(--boa-blue); width: 100%; font-size: 1.1rem; padding: 15px; margin-top: 30px; }
+        .btn-remove { background-color: #d9534f; padding: 5px 10px; }
+        .alert { padding: 15px; background-color: #f8d7da; color: #721c24; margin-bottom: 20px; border-radius: 4px; display: none; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>REGISTRO OFICIAL DE PASAJEROS</h1>
+    <div id="error-alert" class="alert"></div>
+
+    <form id="groupForm">
+        <div class="header-info">
+            <div class="form-group">
+                <label>Fecha de Registro</label>
+                <input type="text" id="fecha" readonly>
+            </div>
+            <div class="form-group">
+                <label>Agencia / Cliente *</label>
+                <input type="text" id="agencia" required oninput="sanitizeInput(this)">
+            </div>
+            <div class="form-group">
+                <label>Nombre del Grupo *</label>
+                <input type="text" id="grupo" required oninput="sanitizeInput(this)">
+            </div>
+            <div class="form-group">
+                <label>Agente PV Asignado *</label>
+                <select id="promotor" required>
+                    <option value="">-- Seleccione Promotor --</option>
+                    <option value="Adolfo Perez">Adolfo Perez</option>
+                    <option value="Ruben Claros">Ruben Claros</option>
+                    <option value="Vania Renteria">Vania Renteria</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Teléfono de Contacto *</label>
+                <input type="text" id="telefono" required>
+            </div>
+            <div class="form-group">
+                <label>Correo de Contacto *</label>
+                <input type="email" id="correo" style="text-transform: lowercase;" required>
+            </div>
+        </div>
+
+        <h2>Detalle de Pasajeros</h2>
+        <p style="font-size: 0.9rem; color: #666;"><strong>Regla:</strong> El grupo debe contener un mínimo de 10 pasajeros de la misma clase (Ej. mínimo 10 ADT).</p>
+        
+        <table id="paxTable">
+            <thead>
+                <tr>
+                    <th style="width: 3%">#</th>
+                    <th style="width: 15%">Apellidos *</th>
+                    <th style="width: 15%">Nombres *</th>
+                    <th style="width: 12%">Documento *</th>
+                    <th style="width: 8%">Tipo *</th>
+                    <th style="width: 7%">Edad</th>
+                    <th style="width: 15%">Razón Social (Opcional)</th>
+                    <th style="width: 15%">NIT (Opcional)</th>
+                    <th style="width: 10%">Acción</th>
+                </tr>
+            </thead>
+            <tbody id="paxBody">
+                </tbody>
+        </table>
+        
+        <button type="button" class="btn btn-add" onclick="addRows(5)">+ Añadir 5 filas más</button>
+        
+        <button type="button" class="btn btn-submit" onclick="validarYEnviar()">VALIDAR Y ENVIAR LISTA</button>
+    </form>
+</div>
+
+<script>
+    // --- CONFIGURACIÓN ---
+    // URL de Google Apps Script agregada exitosamente
+    const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbz-nB3u726IbL0roFyPw2rpf_i60GlY0eM3YGU7NAFTmnoX9V7-z70VqPdS06JumMyP/exec";
+
+    // Inicializar fecha
+    document.getElementById('fecha').value = new Date().toLocaleDateString('es-BO');
+
+    // Función para limpiar texto (Solo letras latinas, sin tildes, en mayúsculas)
+    function sanitizeInput(input) {
+        let text = input.value;
+        text = text.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); // Quita tildes y diéresis
+        text = text.replace(/[^a-zA-Z0-9 ]/g, ""); // Quita caracteres especiales
+        input.value = text.toUpperCase();
+    }
+
+    // Función para agregar filas a la tabla
+    function addRows(count) {
+        const tbody = document.getElementById('paxBody');
+        for (let i = 0; i < count; i++) {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td class="row-num"></td>
+                <td><input type="text" class="p-apellido" oninput="sanitizeInput(this)"></td>
+                <td><input type="text" class="p-nombre" oninput="sanitizeInput(this)"></td>
+                <td><input type="text" class="p-doc" oninput="sanitizeInput(this)"></td>
+                <td>
+                    <select class="p-tipo" onchange="checkAgeRequirement(this)">
+                        <option value="ADT">ADT</option>
+                        <option value="CHD">CHD</option>
+                        <option value="INF">INF</option>
+                        <option value="SNN">SNN</option>
+                        <option value="DIS">DIS</option>
+                    </select>
+                </td>
+                <td><input type="number" class="p-edad" min="0" max="120" placeholder="Años"></td>
+                <td><input type="text" class="p-razon" oninput="sanitizeInput(this)"></td>
+                <td><input type="text" class="p-nit" oninput="sanitizeInput(this)"></td>
+                <td><button type="button" class="btn btn-remove" onclick="removeRow(this)">X</button></td>
+            `;
+            tbody.appendChild(tr);
+        }
+        updateRowNumbers();
+    }
+
+    // Exigir edad si es menor
+    function checkAgeRequirement(selectElement) {
+        const row = selectElement.closest('tr');
+        const ageInput = row.querySelector('.p-edad');
+        if(selectElement.value === 'CHD' || selectElement.value === 'INF') {
+            ageInput.required = true;
+            ageInput.style.border = "1px solid red";
+        } else {
+            ageInput.required = false;
+            ageInput.style.border = "none";
+        }
+    }
+
+    function removeRow(btn) {
+        btn.closest('tr').remove();
+        updateRowNumbers();
+    }
+
+    function updateRowNumbers() {
+        const rows = document.querySelectorAll('#paxBody tr');
+        rows.forEach((row, index) => {
+            row.querySelector('.row-num').innerText = index + 1;
+        });
+    }
+
+    function mostrarError(mensaje) {
+        const alertBox = document.getElementById('error-alert');
+        alertBox.innerText = mensaje;
+        alertBox.style.display = 'block';
+        window.scrollTo(0, 0);
+    }
+
+    async function validarYEnviar() {
+        document.getElementById('error-alert').style.display = 'none';
+        
+        // 1. Validar Cabecera
+        const agencia = document.getElementById('agencia').value.trim();
+        const grupo = document.getElementById('grupo').value.trim();
+        const promotor = document.getElementById('promotor').value;
+        const telefono = document.getElementById('telefono').value.trim();
+        
+        if(!agencia || !grupo || !promotor || !telefono) {
+            mostrarError("Por favor, complete todos los datos obligatorios del encabezado.");
+            return;
+        }
+
+        // 2. Recolectar y Validar Pasajeros
+        let pasajeros = [];
+        let conteoTipos = { ADT: 0, CHD: 0, INF: 0, SNN: 0, DIS: 0 };
+        const rows = document.querySelectorAll('#paxBody tr');
+        
+        for (let row of rows) {
+            const apellido = row.querySelector('.p-apellido').value.trim();
+            const nombre = row.querySelector('.p-nombre').value.trim();
+            const doc = row.querySelector('.p-doc').value.trim();
+            const tipo = row.querySelector('.p-tipo').value;
+            const edad = row.querySelector('.p-edad').value;
+
+            // Si la fila está parcialmente llena
+            if ((apellido || nombre || doc) && (!apellido || !nombre || !doc)) {
+                mostrarError("Hay filas incompletas. Apellido, Nombre y Documento son obligatorios.");
+                return;
+            }
+
+            // Si la fila tiene datos válidos
+            if (apellido && nombre && doc) {
+                if ((tipo === 'CHD' || tipo === 'INF') && !edad) {
+                    mostrarError(`El pasajero ${apellido} ${nombre} es ${tipo}, debe ingresar su edad obligatoriamente.`);
+                    return;
+                }
+                
+                pasajeros.push({ apellido, nombre, doc, tipo, edad });
+                conteoTipos[tipo]++;
+            }
+        }
+
+        // 3. Regla de Negocio: Mínimo 10 de un mismo tipo
+        const maxClase = Math.max(...Object.values(conteoTipos));
+        if (maxClase < 10) {
+            mostrarError(`El grupo no cumple las políticas. El máximo alcanzado en una sola clase es de ${maxClase} pasajero(s). Se requiere un mínimo de 10 pasajeros de la MISMA CLASE.`);
+            return;
+        }
+
+        // 4. Ordenar alfabéticamente (Prioridad 1: Apellido, Prioridad 2: Nombre)
+        pasajeros.sort((a, b) => {
+            if (a.apellido < b.apellido) return -1;
+            if (a.apellido > b.apellido) return 1;
+            if (a.nombre < b.nombre) return -1;
+            if (a.nombre > b.nombre) return 1;
+            return 0;
+        });
+
+        // 5. Enviar a Google Apps Script
+        const btnSubmit = document.querySelector('.btn-submit');
+        btnSubmit.innerText = "PROCESANDO Y ENVIANDO...";
+        btnSubmit.disabled = true;
+
+        const payload = {
+            agencia: agencia,
+            grupo: grupo,
+            promotor: promotor,
+            pasajeros: pasajeros,
+            resumenTipos: JSON.stringify(conteoTipos)
+        };
+
+        try {
+            await fetch(GOOGLE_SCRIPT_URL, {
+                method: 'POST',
+                mode: 'no-cors', // Evita problemas de CORS en envíos a Google
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            
+            alert("¡ÉXITO! La lista ha sido validada, ordenada y enviada al promotor " + promotor + ".");
+            document.getElementById('groupForm').reset();
+            document.getElementById('paxBody').innerHTML = '';
+            addRows(10); // Reiniciar tabla
+            
+        } catch (error) {
+            mostrarError("Ocurrió un error al enviar. Verifique su conexión de internet.");
+        } finally {
+            btnSubmit.innerText = "VALIDAR Y ENVIAR LISTA";
+            btnSubmit.disabled = false;
+        }
+    }
+
+    // Iniciar con 12 filas vacías por defecto
+    window.onload = () => addRows(12);
+
+</script>
+</body>
+</html>
